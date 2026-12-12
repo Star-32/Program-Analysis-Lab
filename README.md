@@ -6,6 +6,16 @@
 
 **[项目报告](REPORT.md)** · [算法对拍](examples/array) · [Map 操作序列](examples/map) · [课程 B1](examples/lab)
 
+## 复现一个真实的 JUnit 缺陷
+
+[Apache Commons Lang 的 LANG-1646 实验](examples/lang1646)从上游回归测试提取一个测试方法和它的辅助方法。ShrinkLab 将 **38 行缩到 14 行**。原先需要跟踪两层循环才能算出传给 `NumberUtils.createNumber` 的参数，现在可以直接看到 `"0.e-2345"`。修复前返回 `BigDecimal`，修复后返回测试期望的 `Float`。
+
+```sh
+python3 examples/lang1646/run.py
+```
+
+需要 JDK 17+、Python 3.9+ 和 curl。首次运行下载并校验公开源码和依赖。脚本先检查原版 JUnit 测试，再运行缩减器、回放已记录的 DeepSeek 方案，并在修复前后分别复验。无需 API Key。只想快速检查原始失败时可运行 `python3 examples/lang1646/prepare.py`。
+
 ## 先看模型能帮上什么忙
 
 [往返路线](examples/semantic/RouteTest.java) 的两个字符串必须恰好互为逆序。只缩短其中一条，错误就消失了。DeepSeek Flash 同时给出 `A>B` 和 `B>A`，仍然能触发方向不同却共用缓存键的错误。
@@ -122,7 +132,7 @@ export DEEPSEEK_API_KEY
 unset DEEPSEEK_API_KEY
 ```
 
-对显式声明的局部 `String`，模型可以同时给出多项新的输入数据。工具将每项数据限制为最多 80 个可打印 ASCII 字符，转义成 Java 字面量，拒绝改写范围之外的操作。日志中的 `llm-text` 表示此类改写通过了测试。可用以下命令发起一次新的在线请求，输出可能与记录不同。
+模型可同时改写显式声明的局部 `String` 初始化值，以及传给同类无重载私有静态方法 `String` 形参的简单拼接表达式。工具将每项数据限制为最多 80 个可打印 ASCII 字符，转义成 Java 字面量，拒绝改写范围之外的操作。日志中的 `llm-text` 表示此类改写通过了测试。可用以下命令发起一次新的在线请求，输出可能与记录不同。
 
 ```sh
 # 设置密钥后运行

@@ -1,0 +1,23 @@
+{
+  "model": "deepseek-flash",
+  "prompt_tokens": 411,
+  "completion_tokens": 37,
+  "source_sha256": "dc2662481b0f569dd33d5fd6727de480a1b6e5b10a0bdecb3243d475b0ea8759",
+  "plans": [
+    {
+      "strings": {
+        "19": "0.e-2345"
+      }
+    },
+    {
+      "strings": {
+        "19": "0.e0"
+      }
+    },
+    {
+      "strings": {
+        "19": "0.0"
+      }
+    }
+  ]
+}

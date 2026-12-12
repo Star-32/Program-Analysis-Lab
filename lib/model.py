@@ -69,7 +69,7 @@ def menu(src, nodes):
         options[f"g{i}"] = ("group", matches, integer_choices(text))
     for i, n in enumerate(nodes):
         code = src[n.start:n.end]
-        if n.kind == "text":
+        if n.kind in ("text", "argument"):
             options[str(i)] = ("text", [n], [])
         elif n.kind == "stmt":
             if re.search(r"\b(assert\w*|fail|throw|return|Benchmark)\b", code):
@@ -95,7 +95,8 @@ def build_menu(src, nodes):
         if op == "text":
             limit = min(80, n.end - n.start - 2)
             if limit > 0:
-                text_inputs[key] = {"initializer": label, "max_chars": limit}
+                role = "argument" if n.kind == "argument" else "initializer"
+                text_inputs[key] = {role: label, "max_chars": limit}
             continue
         if op == "group":
             label += f" ({len(targets)} occurrences)"

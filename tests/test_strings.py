@@ -40,6 +40,46 @@ class TextEdits(unittest.TestCase):
             prompt = json.loads(request.call_args.args[0])
             self.assertEqual(set(prompt["text_inputs"]), options)
 
+    def test_only_plain_concatenation_to_private_string_parameter(self):
+        src = '''class T {
+            private static void check(String s, Object expected) {}
+            void test(String x, int i) {
+                check(x + "e" + i, x + "suffix");
+                check("literal", x);
+                check(build() + "x", x);
+                check(x + i++, x);
+                Other.check(x + "external", x);
+            }
+        }'''
+        nodes = self.parser.parse(src)
+        key, = [str(i) for i, n in enumerate(nodes) if n.kind == "argument"]
+        with patch("model.request_plan", return_value=[{"strings": {key: "1e2"}}]) as request:
+            (_, reduced), = model_candidates(src, nodes, "mock")
+            self.assertEqual(reduced, src.replace('x + "e" + i', '"1e2"'))
+            prompt = json.loads(request.call_args.args[0])
+            self.assertEqual(list(prompt["text_inputs"]), [key])
+            self.assertEqual(prompt["text_inputs"][key]["argument"], 'x + "e" + i')
+
+    def test_skip_ambiguous_and_nonprivate_helpers(self):
+        for decl in ("static void f(String x) {}",
+                     "private static void f(String x) {} private static void f(int x) {}"):
+            src = 'class T { ' + decl + ' void g(String x) { f(x + "y"); } }'
+            self.assertFalse(any(n.kind == "argument" for n in self.parser.parse(src)))
+
+    def test_foreach_only_lifts_independent_single_calls(self):
+        def lift(src):
+            return [s for label, s in local_candidates(src, self.parser.parse(src))
+                    if label == "foreach"]
+
+        template = 'class T { void f(int[] a) { for (int i : a) { %s } } }'
+        for body in ("check(i);", "check(i + 1);", "log(); check(2);", "int x = 1;"):
+            self.assertEqual(lift(template % body), [])
+        src = template % 'for (int j : a) { check("example"); }'
+        first, = lift(src)
+        self.assertEqual(first, template % 'check("example");')
+        second, = lift(first)
+        self.assertEqual(second, 'class T { void f(int[] a) { check("example"); } }')
+
     def test_values_cannot_escape_literal(self):
         src = 'class T { void f(){ String x = buildVeryLongExampleInputForString(); check(x); } }'
         nodes = self.parser.parse(src)

@@ -45,7 +45,7 @@ public class Ast extends TreeScanner<Void, Void> {
 
     @Override public Void visitBlock(BlockTree tree, Void p) {
         group("stmt", tree.getStatements());
-        // Restrict data synthesis to explicitly typed local String initializers.
+        // Only the initializer is editable in a local String declaration.
         // Never expose the surrounding statement or verification code as a rewrite.
         for (StatementTree s : tree.getStatements()) {
             if (s instanceof VariableTree v && v.getType() != null &&
@@ -84,12 +84,38 @@ public class Ast extends TreeScanner<Void, Void> {
         return super.visitLiteral(tree, p);
     }
 
-    /** A separate stream for local static int helpers. Keep source menu IDs stable.
+    @Override public Void visitEnhancedForLoop(EnhancedForLoopTree loop, Void p) {
+        // After materializing a concrete input, a loop may just repeat one call.
+        StatementTree body = loop.getStatement();
+        if (body instanceof BlockTree block && block.getStatements().size() == 1)
+            body = block.getStatements().get(0);
+        if (body instanceof ExpressionStatementTree stmt &&
+            stmt.getExpression() instanceof MethodInvocationTree) {
+            class Reads extends TreeScanner<Void, Void> {
+                boolean used;
+                @Override public Void visitIdentifier(IdentifierTree id, Void p) {
+                    if (id.getName().equals(loop.getVariable().getName())) used = true;
+                    return null;
+                }
+            }
+            Reads reads = new Reads();
+            reads.scan(body, null);
+            if (!reads.used) {
+                int group = nextGroup++;
+                emit("foreach", group, loop);
+                emit("body", group, body);
+            }
+        }
+        return super.visitEnhancedForLoop(loop, p);
+    }
+
+    /** A separate stream for local static helpers. Keep source menu IDs stable.
      * Only encode return trees, initialized locals and conditionals. A null child
      * prevents specialization on that path. References for liveness are broader.
      */
     private final class Helpers extends TreeScanner<Void, String> {
         final Map<String, MethodTree> targets = new LinkedHashMap<>();
+        final Map<String, MethodTree> stringHelpers = new HashMap<>();
         final Set<String> fields = new HashSet<>();
         String owner;
         Set<String> inputs = Set.of();
@@ -110,15 +136,19 @@ public class Ast extends TreeScanner<Void, Void> {
                 String name = m.getName().toString();
                 if (!names.add(name)) {
                     targets.remove(name);
+                    stringHelpers.remove(name);
                     continue;
                 }
                 var flags = m.getModifiers().getFlags();
+                if (flags.contains(Modifier.PRIVATE) && flags.contains(Modifier.STATIC) &&
+                    m.getParameters().stream().anyMatch(v -> v.getType().toString().equals("String")))
+                    stringHelpers.put(name, m);
                 if (flags.contains(Modifier.STATIC) && !flags.contains(Modifier.SYNCHRONIZED) &&
                     integer(m.getReturnType()) && m.getBody() != null &&
                     m.getParameters().stream().allMatch(v -> integer(v.getType())))
                     targets.put(name, m);
             }
-            if (targets.isEmpty()) return;
+            if (targets.isEmpty() && stringHelpers.isEmpty()) return;
             // A nested class can change the meaning of an unqualified call.
             class Classes extends TreeScanner<Void, Void> {
                 int count;
@@ -207,6 +237,23 @@ public class Ast extends TreeScanner<Void, Void> {
             return null;
         }
 
+        // Limit synthesis to plain data concatenations, never calls or updates.
+        boolean simple(ExpressionTree expr) {
+            if (expr instanceof BinaryTree b && b.getKind() == Tree.Kind.PLUS)
+                return simple(b.getLeftOperand()) && simple(b.getRightOperand());
+            return expr instanceof IdentifierTree || expr instanceof LiteralTree;
+        }
+
+        void arguments(MethodTree helper, MethodInvocationTree call) {
+            if (helper == null || helper.getParameters().size() != call.getArguments().size()) return;
+            for (int i = 0; i < call.getArguments().size(); i++) {
+                ExpressionTree arg = call.getArguments().get(i);
+                if (helper.getParameters().get(i).getType().toString().equals("String") &&
+                    arg.getKind() == Tree.Kind.PLUS && simple(arg))
+                    emit("argument", -1, arg);
+            }
+        }
+
         void edge(String from, String to) {
             if (targets.containsKey(to))
                 lines.append("edge\t").append(from).append('\t').append(to).append('\n');
@@ -220,7 +267,11 @@ public class Ast extends TreeScanner<Void, Void> {
         @Override public Void visitMethodInvocation(MethodInvocationTree call, String from) {
             var select = call.getMethodSelect();
             if (select instanceof MemberSelectTree s) edge(from, s.getIdentifier().toString());
-            else if (select instanceof IdentifierTree id) edge(from, id.getName().toString());
+            else if (select instanceof IdentifierTree id) {
+                String name = id.getName().toString();
+                edge(from, name);
+                arguments(stringHelpers.get(name), call);
+            }
             String code = expr(call);
             if (code != null && start(call) >= 0 && end(call) > start(call))
                 lines.append("site\t").append(start(call)).append('\t').append(end(call))

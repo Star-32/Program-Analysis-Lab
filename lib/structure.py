@@ -170,7 +170,7 @@ def text_edit(node, value):
         raise ValueError("expected short printable ASCII")
     literal = json.dumps(value)
     if len(literal) > node.end - node.start:
-        raise ValueError("replacement would grow the initializer")
+        raise ValueError("replacement would grow the expression")
     return node.start, node.end, literal
 
 
@@ -201,6 +201,10 @@ def local_candidates(src, nodes, *, include_literals=True):
     yield from slice_candidates(src, nodes)
     blocks = []
     for group in groups(nodes):
+        if group[0].kind == "foreach":
+            loop, body = group
+            yield "foreach", edit(src, [(loop.start, loop.end, src[body.start:body.end])])
+            continue
         if group[0].kind != "if":
             blocks.append(group)
             continue
@@ -237,7 +241,7 @@ def local_candidates(src, nodes, *, include_literals=True):
         for value in integer_choices(literal):
             yield "linked", edit(src, [(n.start, n.end, value) for n in matches])
     for node in nodes:
-        if node.kind == "text":
+        if node.kind in ("text", "argument"):
             yield from text_candidates(src, node)
         if node.kind == "int":
             for value in integer_choices(src[node.start:node.end]):
