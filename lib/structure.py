@@ -112,7 +112,45 @@ def array_span(src, block, i, j):
     return block[0].start, block[-1].end + (trailing.end() if trailing else 0), ""
 
 
-def local_candidates(src, nodes):
+def integer_groups(src, nodes):
+    """Group source-identical int literals, never substrings in comments or identifiers."""
+    occurrences = defaultdict(list)
+    for node in nodes:
+        if node.kind == "int" and node.end - node.start > 1:
+            occurrences[src[node.start:node.end]].append(node)
+    for literal, matches in occurrences.items():
+        if len(matches) > 1:
+            yield literal, matches
+
+
+def integer_choices(text):
+    return [v for v in ("0", "1", "-1") if len(v) < len(text)]
+
+
+def shifts(src, nodes):
+    """Translate multi-digit decimal inputs together while preserving their differences."""
+    items = []
+    for n in nodes:
+        if n.kind != "int":
+            continue
+        raw = src[n.start:n.end]
+        if re.fullmatch(r"-?[1-9][0-9]{1,9}", raw):
+            items.append((n, int(raw)))
+    if not items:
+        return
+    low = min(value for _, value in items)
+    high = max(value for _, value in items)
+    if low == high:
+        return
+    for anchor in (0, 1):
+        if high - low + anchor > 2147483647:
+            continue
+        changes = [(n.start, n.end, str(value - low + anchor)) for n, value in items]
+        if all(len(v) < end - start for start, end, v in changes):
+            yield anchor, changes
+
+
+def local_candidates(src, nodes, *, include_literals=True):
     yield from slice_candidates(src, nodes)
     blocks = []
     for group in groups(nodes):
@@ -143,7 +181,15 @@ def local_candidates(src, nodes):
                 yield kind, edit(src, [span])
         granularity *= 2
         blocks = remaining
+    if not include_literals:
+        return
+    for _, changes in shifts(src, nodes):
+        yield "shift", edit(src, changes)
+    # Try one atomic change for all matching literals before individual edits.
+    for literal, matches in integer_groups(src, nodes):
+        for value in integer_choices(literal):
+            yield "linked", edit(src, [(n.start, n.end, value) for n in matches])
     for node in nodes:
-        if node.kind == "int" and node.end - node.start > 1:
-            for value in ("0", "1", "-1"):
+        if node.kind == "int":
+            for value in integer_choices(src[node.start:node.end]):
                 yield "integer", edit(src, [(node.start, node.end, value)])

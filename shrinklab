@@ -62,7 +62,7 @@ def reduce(src, parser, oracle, args):
     while attempts < args.max_checks:
         before = src
         # First shrink bulky fixtures locally, then send the small residual to the model.
-        candidates = local_candidates(src, nodes)
+        candidates = local_candidates(src, nodes, include_literals=not rounds)
         if rounds and (attempts >= args.max_checks // 2 or locally_done):
             rounds -= 1
             try:

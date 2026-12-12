@@ -2,7 +2,7 @@
 
 把一个失败的 Java 测试缩成便于调试的小样例。给它一个 Java 文件和一条失败判定脚本，它会逐步删减源码，每次都运行脚本验证。原文件保持不变。
 
-例如，二分查找示例从 72 个整数缩到 `{42, 42}`。查找第一个 42 时，程序返回下标 1，线性查找返回 0。
+例如，二分查找示例从 72 个整数缩到 `{0, 0}`。查找第一个 0 时，程序返回下标 1，线性查找返回 0。
 
 **[项目报告](REPORT.md)** · [算法对拍](examples/array) · [Map 操作序列](examples/map) · [课程 B1](examples/lab)
 
@@ -26,9 +26,18 @@ examples/array/check.sh examples/array/.shrinklab/SearchTest.java && echo "已�
 export SA_HANDOUT=/absolute/path/to/sa-labs/handout
 ./shrinklab examples/lab/DeepChain.java --oracle examples/lab/check.sh --timeout 30
 
-# 离线自动化测试
+# 离线单元测试
 python3 -m unittest discover -s tests -v
+
+# 端到端回归，真正编译并执行缩减结果。未设置 SA_HANDOUT 时跳过课程示例
+python3 tests/check_examples.py
 ```
+
+## 为什么有时要一起改几个数
+
+二分查找的数组与查找键必须匹配。只把一个 42 改成 0 会丢失失败，三个位置一起改就可以保留。Map 示例还要求删除的键与另一个键相差 1。把 105、106 同时平移到 0、1，仍能触发同一个断言。
+
+日志中的 `linked` 表示本地算法同步替换了源码写法相同的整数字面量，`shift` 表示本地算法平移了多位十进制整数，`llm` 后跟字符数变化表示模型建议通过了检查。三种编辑都要经过原来的脚本验证。默认离线也能处理这两类联动。
 
 ## 接入自己的测试
 

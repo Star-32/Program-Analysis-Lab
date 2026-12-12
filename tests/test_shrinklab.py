@@ -1,4 +1,4 @@
-from contextlib import redirect_stderr
+from contextlib import redirect_stderr, redirect_stdout
 import io
 import json
 import os
@@ -36,6 +36,38 @@ class Case {
             self.assertIn(("array", src.replace("4, 5, 6,", "")), variants)
             self.assertIn(("array", src.replace("5, 6,", "5,")), variants)
             self.assertIn(("branch", src.replace("if (x > 0) ", "")), variants)
+
+    def test_linked_edits_use_java_literals_only(self):
+        src = ('class T { void f(){ /* 789 */ String s789 = "789"; '
+               'bug(789, 789, 1789); } }')
+        with Parser() as parser:
+            nodes = parser.parse(src)
+        linked = [s for op, s in local_candidates(src, nodes) if op == "linked"]
+        self.assertEqual(linked, [src.replace("789, 789,", f"{v}, {v},")
+                                  for v in ("0", "1", "-1")])
+
+    def test_group_overlaps_and_invalid_edits_are_rejected(self):
+        src = "class T { void f(){ bug(57,57,58); } }"
+        with Parser() as parser:
+            nodes = parser.parse(src)
+        first = str(next(i for i, n in enumerate(nodes) if n.kind == "int"))
+        last = str(max(i for i, n in enumerate(nodes) if n.kind == "int"))
+        plans = [{"replace": {"g0": 0, first: 1}},
+                 {"replace": {"g0": "other()"}},
+                 {"replace": {"g0": False}},
+                 {"replace": {"g0": 0, last: 1}}]
+        with patch("model.request_plan", return_value=plans):
+            self.assertEqual(list(model_candidates(src, nodes, "mock")),
+                             [("llm", src.replace("57,57,58", "0,0,1"))])
+
+    def test_shift_preserves_gaps_and_rejects_unknown_anchors(self):
+        src = "class T { void f(){ bug(700,703,700,9); } }"
+        with Parser() as parser:
+            nodes = parser.parse(src)
+        plans = [{"shift": False}, {"shift": 4}, {"shift": 0, "drop": [0]}, {"shift": 1}]
+        with patch("model.request_plan", return_value=plans):
+            self.assertEqual(list(model_candidates(src, nodes, "mock")),
+                             [("llm", src.replace("700,703,700", "1,4,1"))])
 
     def test_oversized_prompt_stays_offline(self):
         src = "/*" + "x" * 12000 + "*/ class T { int x = 42; }"
@@ -108,6 +140,27 @@ class CommandTest(unittest.TestCase):
         self.assertIn("DEEPSEEK_API_KEY", self.invoke("--llm").stderr)
         self.assertIn("refusing to overwrite", self.invoke("-o", str(self.src)).stderr)
 
+    def test_rejected_linked_change_tries_next_value(self):
+        self.src.write_text("class Demo { void test() { bug(87,87); } }")
+        self.set_script(r'grep -Eq "bug\((87,87|1,1)\)" "$1"')
+        result = self.invoke()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("linked", result.stdout)
+        self.assertIn("bug(1,1)", self.dest.read_text())
+
+    def test_model_failure_still_tries_linked_edits(self):
+        self.src.write_text("class Demo { void test() { bug(87,87); } }")
+        self.set_script(r'grep -Eq "bug\((87,87|0,0)\)" "$1"')
+        args = [str(CLI), str(self.src), "--oracle", str(self.check), "--llm"]
+        with patch.dict(os.environ, DEEPSEEK_API_KEY="fake-test-value"), \
+                patch.object(sys, "argv", args), \
+                patch("model.request_plan", side_effect=TimeoutError) as request:
+            with redirect_stderr(io.StringIO()) as captured:
+                runpy.run_path(str(CLI), run_name="__main__")
+            self.assertIn("continuing locally", captured.getvalue())
+            request.assert_called_once()
+        self.assertIn("bug(0,0)", self.dest.read_text())
+
     def test_mock_deepseek_through_cli(self):
         # Changing just one 42 breaks the reproducer. The model must coordinate both edits.
         self.src.write_text("class Demo { void test() { bug(42,42); } }\n")
@@ -128,8 +181,10 @@ class CommandTest(unittest.TestCase):
         with patch.dict(os.environ, DEEPSEEK_API_KEY="fake-test-value", DEEPSEEK_MODEL="deepseek-flash"), \
                 patch.object(sys, "argv", args), patch("urllib.request.build_opener") as opener:
             opener.return_value.open.side_effect = reply
-            with redirect_stderr(io.StringIO()) as captured:
+            with redirect_stderr(io.StringIO()) as captured, redirect_stdout(io.StringIO()) as output:
                 runpy.run_path(str(CLI), run_name="__main__")
+            self.assertIn("llm", output.getvalue())
+            self.assertNotIn("linked", output.getvalue())
             self.assertIn("150 input + 25 output", captured.getvalue())
             opener.return_value.open.assert_called_once()
         self.assertIn("bug(0,0)", self.dest.read_text())
