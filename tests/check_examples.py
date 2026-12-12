@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class Examples(unittest.TestCase):
-    def reduce(self, folder, filename, source=None):
+    def reduce(self, folder, filename, source=None, budget=120):
         demo = ROOT / "examples" / folder
         oracle = demo / "check.sh"
         with tempfile.TemporaryDirectory() as tmp:
@@ -21,7 +21,7 @@ class Examples(unittest.TestCase):
             original = test.read_bytes()
             result = Path(tmp) / "out" / filename
             subprocess.run([str(ROOT / "shrinklab"), str(test), "--oracle", str(oracle),
-                            "--timeout", "30", "-o", str(result)], check=True, timeout=300)
+                            "--timeout", "30", "--max-checks", str(budget), "-o", str(result)], check=True, timeout=300)
             self.assertEqual(test.read_bytes(), original)
             self.assertLess(result.stat().st_size, len(original))
             subprocess.run([str(oracle), str(result)], check=True, timeout=30,
@@ -32,6 +32,13 @@ class Examples(unittest.TestCase):
         reduced = self.reduce("array", "SearchTest.java")
         self.assertRegex(reduced, r"\{\s*0,\s*0\s*\}")
         self.assertIn("Search.verify(data, 0)", reduced)
+
+    def test_flow_slice_in_one_candidate(self):
+        reduced = self.reduce("array", "FlowTest.java", budget=1)
+        for needed in ("alias[0]", "alias[1]", "step = 3", "step = 5", "key += step"):
+            self.assertIn(needed, reduced)
+        for noise in ("histogram", "stats", "checksum"):
+            self.assertNotIn(noise, reduced)
 
     def test_map_sequence(self):
         reduced = self.reduce("map", "MapTest.java")

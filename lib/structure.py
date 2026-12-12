@@ -7,6 +7,8 @@ from collections import defaultdict
 from dataclasses import dataclass
 from pathlib import Path
 
+from flow import Method, slice_spans
+
 
 @dataclass(frozen=True)
 class Node:
@@ -14,8 +16,14 @@ class Node:
     group: int
     start: int
     end: int
-    defines: str
-    uses: frozenset
+
+
+class Syntax(list):
+    """Source nodes and their method graphs share one javac parse."""
+
+    def __init__(self):
+        super().__init__()
+        self.methods = []
 
 
 class Parser:
@@ -42,7 +50,7 @@ class Parser:
             offsets.append(pos + 1)
         self.proc.stdin.write(base64.b64encode(src.encode()).decode() + "\n")
         self.proc.stdin.flush()
-        nodes = []
+        nodes = Syntax()
         invalid = False
         for row in self.proc.stdout:
             if row == ".\n":
@@ -50,9 +58,14 @@ class Parser:
             if row == "ERROR\n":
                 invalid = True
                 continue
-            kind, group, start, end, name, uses = row.rstrip("\n").split("\t")
-            nodes.append(Node(kind, int(group), offsets[int(start)], offsets[int(end)],
-                              name, frozenset(uses.split(",")) if uses else frozenset()))
+            kind, *fields = row.rstrip("\n").split("\t")
+            if kind == "cfg":
+                nodes.methods.append(Method(fields[0], int(fields[1])))
+            elif kind == "point":
+                nodes.methods[-1].append(fields, offsets)
+            else:
+                group, start, end = map(int, fields)
+                nodes.append(Node(kind, group, offsets[start], offsets[end]))
         raise RuntimeError("Java parser stopped. Check that java is from JDK 17+.")
 
 
@@ -86,20 +99,9 @@ def groups(nodes):
 
 
 def slice_candidates(src, nodes):
-    # Block-local backward liveness. Treat calls/control flow as roots. This
-    # only ranks removals: shadowing, aliases and side effects require replay.
-    for block in groups(nodes):
-        if block[0].kind != "stmt":
-            continue
-        live, dead = set(), []
-        for stmt in reversed(block):
-            if stmt.defines and stmt.defines not in live:
-                dead.append(remove_span(src, stmt.start, stmt.end))
-            else:
-                live.discard(stmt.defines)
-                live.update(stmt.uses)
-        if dead:
-            yield "slice", edit(src, dead)
+    for method in nodes.methods:
+        for spans in slice_spans(method):
+            yield "slice", edit(src, [remove_span(src, a, b) for a, b in spans])
 
 
 def array_span(src, block, i, j):

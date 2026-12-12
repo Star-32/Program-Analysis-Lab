@@ -33,6 +33,19 @@ python3 -m unittest discover -s tests -v
 python3 tests/check_examples.py
 ```
 
+## 看一次跨分支和循环的程序切片
+
+[FlowTest.java](examples/array/FlowTest.java) 在准备查找数据的同时统计直方图。两条计算路径交错在同一个分支和循环中。限制工具只验证一个候选，可以单独观察第一轮切片。
+
+```sh
+./shrinklab examples/array/FlowTest.java --oracle examples/array/check.sh --max-checks 1
+cat examples/array/.shrinklab/FlowTest.java
+```
+
+日志中的 `slice` 表示检查脚本接受了静态分析建议的整批删除。本例从 29 行缩到 20 行。工具保留了两个分支里对步长的赋值、循环累加、经由 `alias` 对 `data` 的写入，一次删掉了直方图、校验和及相关分支。去掉 `--max-checks 1` 可以继续缩减。
+
+分析器使用 JDK 语法树构建方法内控制流图，计算到达定义、控制依赖和可能的对象别名。遇到暂不支持的控制结构时，该方法仍可使用常规的结构化缩减。算法和边界见[项目报告](REPORT.md)。
+
 ## 为什么有时要一起改几个数
 
 二分查找的数组与查找键必须匹配。只把一个 42 改成 0 会丢失失败，三个位置一起改就可以保留。Map 示例还要求删除的键与另一个键相差 1。把 105、106 同时平移到 0、1，仍能触发同一个断言。
