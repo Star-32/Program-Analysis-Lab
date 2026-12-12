@@ -4,6 +4,7 @@ import java.io.*;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
+import javax.lang.model.element.Modifier;
 import javax.tools.*;
 
 /** Read UTF-8 Java source over a framed pipe. Emit javac spans, never compile or run it. */
@@ -81,6 +82,151 @@ public class Ast extends TreeScanner<Void, Void> {
     @Override public Void visitLiteral(LiteralTree tree, Void p) {
         if (tree.getKind() == Tree.Kind.INT_LITERAL) emit("int", -1, tree);
         return super.visitLiteral(tree, p);
+    }
+
+    /** A separate stream for local static int helpers. Keep source menu IDs stable.
+     * Only encode return trees, initialized locals and conditionals. A null child
+     * prevents specialization on that path. References for liveness are broader.
+     */
+    private final class Helpers extends TreeScanner<Void, String> {
+        final Map<String, MethodTree> targets = new LinkedHashMap<>();
+        final Set<String> fields = new HashSet<>();
+        String owner;
+        Set<String> inputs = Set.of();
+
+        boolean integer(Tree type) {
+            return type != null && type.toString().equals("int");
+        }
+
+        void write() {
+            if (unit.getTypeDecls().size() != 1 ||
+                !(unit.getTypeDecls().get(0) instanceof ClassTree cls) ||
+                cls.getKind() != Tree.Kind.CLASS) return;
+            owner = cls.getSimpleName().toString();
+            Set<String> names = new HashSet<>();
+            for (Tree member : cls.getMembers()) {
+                if (member instanceof VariableTree f) fields.add(f.getName().toString());
+                if (!(member instanceof MethodTree m)) continue;
+                String name = m.getName().toString();
+                if (!names.add(name)) {
+                    targets.remove(name);
+                    continue;
+                }
+                var flags = m.getModifiers().getFlags();
+                if (flags.contains(Modifier.STATIC) && !flags.contains(Modifier.SYNCHRONIZED) &&
+                    integer(m.getReturnType()) && m.getBody() != null &&
+                    m.getParameters().stream().allMatch(v -> integer(v.getType())))
+                    targets.put(name, m);
+            }
+            if (targets.isEmpty()) return;
+            // A nested class can change the meaning of an unqualified call.
+            class Classes extends TreeScanner<Void, Void> {
+                int count;
+                @Override public Void visitClass(ClassTree t, Void p) {
+                    count++;
+                    return super.visitClass(t, p);
+                }
+            }
+            Classes classes = new Classes();
+            classes.scan(cls, null);
+            if (classes.count != 1) return;
+            for (var entry : targets.entrySet()) {
+                MethodTree m = entry.getValue();
+                if (!m.getModifiers().getFlags().contains(Modifier.PRIVATE)) edge("", entry.getKey());
+                var params = m.getParameters().stream().map(v -> v.getName().toString()).toList();
+                lines.append("helper\t").append(entry.getKey()).append('\t')
+                     .append(start(m)).append('\t').append(end(m)).append('\t')
+                     .append(String.join(",", params)).append('\t').append(body(m.getBody())).append('\n');
+            }
+            scan(cls, "");
+        }
+
+        String body(StatementTree stmt) {
+            if (stmt instanceof ReturnTree r) return expr(r.getExpression());
+            if (stmt instanceof IfTree branch && branch.getElseStatement() != null)
+                return "[\"if\"," + expr(branch.getCondition()) + "," +
+                       body(branch.getThenStatement()) + "," + body(branch.getElseStatement()) + "]";
+            if (!(stmt instanceof BlockTree block)) return null;
+            var statements = block.getStatements();
+            if (statements.isEmpty() || statements.size() > 64) return null;
+            String result = body(statements.get(statements.size() - 1));
+            for (int i = statements.size() - 2; i >= 0; i--) {
+                StatementTree s = statements.get(i);
+                if (s instanceof VariableTree v && integer(v.getType()) && v.getInitializer() != null)
+                    result = "[\"let\",\"" + v.getName() + "\"," + expr(v.getInitializer()) + "," + result + "]";
+                else if (s instanceof IfTree b && b.getElseStatement() == null)
+                    result = "[\"if\"," + expr(b.getCondition()) + "," + body(b.getThenStatement()) + "," + result + "]";
+                else return null;
+            }
+            return result;
+        }
+
+        String expr(ExpressionTree e) {
+            if (e instanceof ParenthesizedTree p) return expr(p.getExpression());
+            if (e instanceof LiteralTree v && v.getValue() instanceof Integer n) return n.toString();
+            if (e instanceof IdentifierTree v) return "\"" + v.getName() + "\"";
+            if (e instanceof UnaryTree u && e.getKind() == Tree.Kind.UNARY_MINUS)
+                return "[\"MINUS\",0," + expr(u.getExpression()) + "]";
+            if (e instanceof BinaryTree b)
+                return "[\"" + e.getKind() + "\"," + expr(b.getLeftOperand()) + "," +
+                       expr(b.getRightOperand()) + "]";
+            if (e instanceof ConditionalExpressionTree t)
+                return "[\"if\"," + expr(t.getCondition()) + "," + expr(t.getTrueExpression()) +
+                       "," + expr(t.getFalseExpression()) + "]";
+            if (e instanceof MethodInvocationTree call) {
+                ExpressionTree select = call.getMethodSelect();
+                String name;
+                if (select instanceof IdentifierTree id) name = id.getName().toString();
+                else if (select instanceof MemberSelectTree s && s.getExpression() instanceof IdentifierTree id &&
+                         id.getName().contentEquals(owner)) name = s.getIdentifier().toString();
+                else return null;
+                if (!targets.containsKey(name)) return null;
+                var out = new StringBuilder("[\"call\",\"").append(name).append("\"");
+                for (var arg : call.getArguments()) out.append(',').append(expr(arg));
+                return out.append(']').toString();
+            }
+            return null;
+        }
+
+        @Override public Void visitMethod(MethodTree m, String ignored) {
+            // Restrict symbolic call-site inputs to declared primitive ints.
+            Set<String> ints = new TreeSet<>();
+            Set<String> seen = new HashSet<>(fields);
+            new TreeScanner<Void, Void>() {
+                @Override public Void visitVariable(VariableTree v, Void p) {
+                    String name = v.getName().toString();
+                    if (seen.add(name) && integer(v.getType())) ints.add(name);
+                    else ints.remove(name);
+                    return super.visitVariable(v, p);
+                }
+            }.scan(m, null);
+            inputs = ints;
+            String name = m.getName().toString();
+            super.visitMethod(m, targets.containsKey(name) ? name : "");
+            inputs = Set.of();
+            return null;
+        }
+
+        void edge(String from, String to) {
+            if (targets.containsKey(to))
+                lines.append("edge\t").append(from).append('\t').append(to).append('\n');
+        }
+
+        @Override public Void visitMemberReference(MemberReferenceTree ref, String from) {
+            edge(from, ref.getName().toString());
+            return super.visitMemberReference(ref, from);
+        }
+
+        @Override public Void visitMethodInvocation(MethodInvocationTree call, String from) {
+            var select = call.getMethodSelect();
+            if (select instanceof MemberSelectTree s) edge(from, s.getIdentifier().toString());
+            else if (select instanceof IdentifierTree id) edge(from, id.getName().toString());
+            String code = expr(call);
+            if (code != null && start(call) >= 0 && end(call) > start(call))
+                lines.append("site\t").append(start(call)).append('\t').append(end(call))
+                     .append('\t').append(String.join(",", inputs)).append('\t').append(code).append('\n');
+            return super.visitMethodInvocation(call, from);
+        }
     }
 
     /** A statement-level intraprocedural CFG. Node zero is the common exit.
@@ -271,6 +417,7 @@ public class Ast extends TreeScanner<Void, Void> {
             return "ERROR\n";
         var scanner = new Ast(unit, Trees.instance(task).getSourcePositions());
         scanner.scan(unit, null);
+        scanner.new Helpers().write();
         return scanner.lines.toString();
     }
 

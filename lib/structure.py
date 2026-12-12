@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from flow import Method, slice_spans
+from interproc import Analysis
 
 
 @dataclass(frozen=True)
@@ -25,6 +26,7 @@ class Syntax(list):
     def __init__(self):
         super().__init__()
         self.methods = []
+        self.calls = Analysis()
 
 
 class Parser:
@@ -60,7 +62,9 @@ class Parser:
                 invalid = True
                 continue
             kind, *fields = row.rstrip("\n").split("\t")
-            if kind == "cfg":
+            if kind in ("helper", "site", "edge"):
+                nodes.calls.read(kind, fields, offsets)
+            elif kind == "cfg":
                 nodes.methods.append(Method(fields[0], int(fields[1])))
             elif kind == "point":
                 nodes.methods[-1].append(fields, offsets)
@@ -78,6 +82,13 @@ def remove_span(src, start, end):
     if not src[left:start].strip() and not src[end:right].strip():
         return left, right, ""
     return start, end, ""
+
+
+def remove_method(src, start, end):
+    left, right, _ = remove_span(src, start, end)
+    if right > end and src[right:right + 1] == "\n":
+        right += 1
+    return left, right, ""
 
 
 def edit(src, changes):
@@ -179,6 +190,14 @@ def text_candidates(src, n):
 
 
 def local_candidates(src, nodes, *, include_literals=True):
+    dead = nodes.calls.dead()
+    if dead:
+        yield "dead-fn", edit(src, [remove_method(src, a, b) for a, b in dead])
+    calls = list(nodes.calls.replacements())
+    if len(calls) > 1:
+        yield "specialize", edit(src, calls)
+    for call in calls:
+        yield "specialize", edit(src, [call])
     yield from slice_candidates(src, nodes)
     blocks = []
     for group in groups(nodes):

@@ -14,7 +14,7 @@
 
 ```sh
 python3 examples/semantic/replay.py RouteTest
-# 或一次回放预约、金额、往返路线三个例子
+# 或一次回放全部四个例子
 python3 examples/semantic/replay.py
 ```
 
@@ -46,6 +46,24 @@ python3 -m unittest discover -s tests -v
 # 端到端回归，真正编译并执行缩减结果。未设置 SA_HANDOUT 时跳过课程示例
 python3 tests/check_examples.py
 ```
+
+## 看一次过程间分析
+
+[BookingCallsTest.java](examples/semantic/BookingCallsTest.java) 用三个辅助方法安排两场会议。第二场恰好在第一场结束时开始，系统却报告冲突。只给三个候选的预算，就能看到缩减器如何消除辅助方法。
+
+```sh
+./shrinklab examples/semantic/BookingCallsTest.java --oracle examples/semantic/check.sh --max-checks 3
+cat examples/semantic/.shrinklab/BookingCallsTest.java
+```
+
+| 日志 | 通过原失败检查的修改 | 剩余字符 |
+| --- | --- | ---: |
+| 原始输入 | 两次调用同一个 `slot`，分别选择不同的时间 | 891 |
+| `specialize` | 算出分钟数，分别将两处调用替换为 `early` 和 `late` | 822 |
+| `dead-fn` | 从调用图找出不再使用的 `minutes`、`slot` 和 `select`，一起删除 | 432 |
+| `slice` | 删除不再影响失败的备用时间 `backup` | 406 |
+
+去掉预算限制后，本地规则继续缩到 401 字符。运行 `python3 examples/semantic/replay.py BookingCallsTest` 可从这个位置离线回放真实模型建议。最后只剩两个半开区间 `[0,1)`、`[1,2)` 和一次验证调用。完整测试共 7 行，仍触发 `FALSE_CONFLICT`。
 
 ## 看一次跨分支和循环的程序切片
 

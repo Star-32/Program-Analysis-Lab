@@ -40,6 +40,13 @@ class Examples(unittest.TestCase):
         for noise in ("histogram", "stats", "checksum"):
             self.assertNotIn(noise, reduced)
 
+    def test_cross_method_booking(self):
+        reduced = self.reduce("semantic", "BookingCallsTest.java", budget=3)
+        for expected in ("early = 555", "late = 630", "start = early", "handoff = late"):
+            self.assertIn(expected, reduced)
+        for dead in ("select(", "slot(", "minutes(", "backup"):
+            self.assertNotIn(dead, reduced)
+
     def test_map_sequence(self):
         reduced = self.reduce("map", "MapTest.java")
         self.assertEqual(reduced.count("map.put("), 2)

@@ -1,0 +1,20 @@
+{
+  "model": "deepseek-flash",
+  "prompt_tokens": 379,
+  "completion_tokens": 43,
+  "input": "public class BookingCallsTest {\n    public static void main(String[] args) {\n        int early = 0;\n        int late = 1;\n        int start = early;\n        int handoff = late;\n        int finish = handoff + 1;\n        String first = \"[\" + start + \",\" + handoff + \")\";\n        String second = \"[\" + handoff + \",\" + finish + \")\";\n        Booking.verifyTouchingHalfOpenIntervals(first, second);\n    }\n}\n",
+  "plans": [
+    {
+      "strings": {
+        "9": "[0,1)",
+        "10": "[1,2)"
+      }
+    },
+    {
+      "strings": {
+        "9": "[0,1)",
+        "10": "[1,2)"
+      }
+    }
+  ]
+}
