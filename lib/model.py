@@ -31,7 +31,7 @@ def request_plan(prompt, model):
         ],
         "response_format": {"type": "json_object"},
         "thinking": {"type": "disabled"},
-        "max_tokens": 1200,
+        "max_tokens": 384,
         "stream": False,
     }
     request = urllib.request.Request(
@@ -40,7 +40,12 @@ def request_plan(prompt, model):
         headers={"Authorization": "Bearer " + os.environ["DEEPSEEK_API_KEY"],
                  "Content-Type": "application/json"})
     with urllib.request.build_opener(NoRedirect).open(request, timeout=35) as res:
-        content = json.loads(res.read(1_000_000))["choices"][0]["message"]["content"]
+        result = json.loads(res.read(1_000_000))
+    usage = result.get("usage") or {}
+    inputs, outputs = usage.get("prompt_tokens"), usage.get("completion_tokens")
+    if isinstance(inputs, int) and isinstance(outputs, int):
+        print(f"  tokens   {inputs} input + {outputs} output", file=sys.stderr)
+    content = result["choices"][0]["message"]["content"]
     return json.loads(content)["plans"]
 
 
@@ -71,7 +76,7 @@ def model_candidates(src, nodes, model):
         rows.append([i, op, src[n.start:n.end][:160], choices])
     prompt = json.dumps({"java": src, "nodes_id_action_source_choices": rows},
                         ensure_ascii=False)
-    if len(prompt) > 60000:
+    if len(prompt) > 12000:
         raise ValueError("model context budget exceeded")
     print(f"  llm      planning with {model}…", file=sys.stderr, flush=True)
     plans = request_plan(prompt, model)

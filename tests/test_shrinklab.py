@@ -1,3 +1,4 @@
+from contextlib import redirect_stderr
 import io
 import json
 import os
@@ -35,6 +36,15 @@ class Case {
             self.assertIn(("array", src.replace("4, 5, 6,", "")), variants)
             self.assertIn(("array", src.replace("5, 6,", "5,")), variants)
             self.assertIn(("branch", src.replace("if (x > 0) ", "")), variants)
+
+    def test_oversized_prompt_stays_offline(self):
+        src = "/*" + "x" * 12000 + "*/ class T { int x = 42; }"
+        with Parser() as parser:
+            nodes = parser.parse(src)
+        with patch("model.request_plan") as request:
+            with self.assertRaisesRegex(ValueError, "context budget"):
+                list(model_candidates(src, nodes, "mock"))
+            request.assert_not_called()
 
     def test_out_of_menu_edits_are_rejected(self):
         src = "class T { int f(int x) { return x + 100; } }"
@@ -105,17 +115,22 @@ class CommandTest(unittest.TestCase):
         def reply(req, timeout):
             data = json.loads(req.data)
             self.assertEqual(data["model"], "deepseek-flash")
+            self.assertEqual(data["max_tokens"], 384)
+            self.assertEqual(data["thinking"]["type"], "disabled")
             rows = json.loads(data["messages"][1]["content"])["nodes_id_action_source_choices"]
             changes = {str(i): "0" for i, op, text, choices in rows if op == "replace" and text == "42"}
             self.assertEqual(len(changes), 2)
             content = json.dumps({"plans": [{"replace": changes}]})
-            return io.BytesIO(json.dumps({"choices": [{"message": {"content": content}}]}).encode())
+            return io.BytesIO(json.dumps({"usage": {"prompt_tokens": 150, "completion_tokens": 25},
+                                          "choices": [{"message": {"content": content}}]}).encode())
 
-        args = [str(CLI), str(self.src), "--oracle", str(self.check), "--llm", "--llm-rounds", "1"]
+        args = [str(CLI), str(self.src), "--oracle", str(self.check), "--llm"]
         with patch.dict(os.environ, DEEPSEEK_API_KEY="fake-test-value", DEEPSEEK_MODEL="deepseek-flash"), \
                 patch.object(sys, "argv", args), patch("urllib.request.build_opener") as opener:
             opener.return_value.open.side_effect = reply
-            runpy.run_path(str(CLI), run_name="__main__")
+            with redirect_stderr(io.StringIO()) as captured:
+                runpy.run_path(str(CLI), run_name="__main__")
+            self.assertIn("150 input + 25 output", captured.getvalue())
             opener.return_value.open.assert_called_once()
         self.assertIn("bug(0,0)", self.dest.read_text())
 

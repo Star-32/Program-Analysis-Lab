@@ -68,13 +68,13 @@ export DEEPSEEK_API_KEY
 unset DEEPSEEK_API_KEY
 ```
 
-默认使用 `deepseek-flash`，可用 `--model` 或 `DEEPSEEK_MODEL` 调整。模型只能选择工具列出的编辑。网络错误或无效回复会回退到本地缩减。单次请求超时为 35 秒，提示超过 60,000 字符时跳过。密钥不会传给判定脚本。接口参照 [DeepSeek JSON Output](https://api-docs.deepseek.com/zh-cn/guides/json_mode/)。
+默认使用 `deepseek-flash`，可用 `--model` 或 `DEEPSEEK_MODEL` 调整。模型只能选择工具列出的编辑。网络错误或无效回复会回退到本地缩减。单次请求超时为 35 秒，用户提示超过 12,000 字符时跳过。默认最多调用一次，不自动重试，每次最多生成 384 个 token。若服务返回用量，终端会分别显示输入与输出 token 数。密钥不会传给判定脚本。接口参照 [DeepSeek JSON Output](https://api-docs.deepseek.com/zh-cn/guides/json_mode/)。
 
 | 选项 | 默认值 | 用途 |
 | --- | --- | --- |
 | `-o PATH` | `.shrinklab/原文件名` | 自定义输出位置，建议保持文件名 |
 | `--timeout` | 10 | 单次脚本超时秒数 |
 | `--max-checks` | 120 | 候选验证次数上限，另有原始检查和最终回放 |
-| `--llm-rounds` | 2 | 启用模型后的最大规划轮数 |
+| `--llm-rounds` | 1 | 启用模型后的最大规划轮数 |
 
 若原始检查失败，请用同一命令行环境直接运行脚本查看错误。若最终回放失败，本轮不写入文件。保留相同失败的可靠性取决于判定脚本，输出也可能与原程序一样大。

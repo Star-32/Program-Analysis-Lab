@@ -118,7 +118,7 @@ def main():
     cli.add_argument("--max-checks", type=int, default=120, help="candidate execution budget (default 120)")
     cli.add_argument("--llm", action="store_true", help="send remaining source to DeepSeek for edit suggestions")
     cli.add_argument("--model", default=os.environ.get("DEEPSEEK_MODEL", "deepseek-flash"))
-    cli.add_argument("--llm-rounds", type=int, default=2)
+    cli.add_argument("--llm-rounds", type=int, default=1, help="maximum model calls (default 1)")
     args = cli.parse_args()
     source = args.input.resolve()
     dest = args.output or source.parent / ".shrinklab" / source.name
