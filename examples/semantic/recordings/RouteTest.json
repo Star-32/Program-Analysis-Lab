@@ -1,0 +1,26 @@
+{
+  "model": "deepseek-flash",
+  "prompt_tokens": 335,
+  "completion_tokens": 58,
+  "input": "public class RouteTest {\n    public static void main(String[] args) {\n        String outbound = \"BRIGHTON>OAKWOOD>WATERFRONT\";\n        String inbound = \"WATERFRONT>OAKWOOD>BRIGHTON\";\n        Routes.verifyReverseTripsHaveDistinctKeys(outbound, inbound);\n    }\n}\n",
+  "plans": [
+    {
+      "strings": {
+        "4": "A>B>C",
+        "5": "C>B>A"
+      }
+    },
+    {
+      "strings": {
+        "4": "A>B",
+        "5": "B>A"
+      }
+    },
+    {
+      "strings": {
+        "4": "X>Y>Z",
+        "5": "Z>Y>X"
+      }
+    }
+  ]
+}

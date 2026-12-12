@@ -6,6 +6,20 @@
 
 **[项目报告](REPORT.md)** · [算法对拍](examples/array) · [Map 操作序列](examples/map) · [课程 B1](examples/lab)
 
+## 先看模型能帮上什么忙
+
+[往返路线](examples/semantic/RouteTest.java) 的两个字符串必须恰好互为逆序。只缩短其中一条，错误就消失了。DeepSeek Flash 同时给出 `A>B` 和 `B>A`，仍然能触发方向不同却共用缓存键的错误。
+
+以下命令不联网，不需要 API Key。脚本先确认本地缩减无法继续，再回放保存的真实模型建议，重新编译、运行、切片并检查结果。输出的三个数字分别对应本地停滞时、应用模型建议后和清理后。
+
+```sh
+python3 examples/semantic/replay.py RouteTest
+# 或一次回放预约、金额、往返路线三个例子
+python3 examples/semantic/replay.py
+```
+
+查看 `examples/semantic/.shrinklab/replay/` 中生成的 Java 测试。[报告](REPORT.md#模型能带来哪些额外缩减)列出了各阶段结果和适用范围。
+
 ## 先跑一个例子
 
 在 macOS 或 Linux 下使用 Python 3.9+ 和 JDK 17+。确保 `python3`、`java`、`javac` 在 PATH 中。无需安装 Python 包、构建项目或配置 API Key。
@@ -90,7 +104,14 @@ export DEEPSEEK_API_KEY
 unset DEEPSEEK_API_KEY
 ```
 
-默认使用 `deepseek-flash`，可用 `--model` 或 `DEEPSEEK_MODEL` 调整。模型只能选择工具列出的编辑。网络错误或无效回复会回退到本地缩减。单次请求超时为 35 秒，用户提示超过 12,000 字符时跳过。默认最多调用一次，不自动重试，每次最多生成 384 个 token。若服务返回用量，终端会分别显示输入与输出 token 数。密钥不会传给判定脚本。接口参照 [DeepSeek JSON Output](https://api-docs.deepseek.com/zh-cn/guides/json_mode/)。
+对显式声明的局部 `String`，模型可以同时给出多项新的输入数据。工具将每项数据限制为最多 80 个可打印 ASCII 字符，转义成 Java 字面量，拒绝改写范围之外的操作。日志中的 `llm-text` 表示此类改写通过了测试。可用以下命令发起一次新的在线请求，输出可能与记录不同。
+
+```sh
+# 设置密钥后运行
+./shrinklab examples/semantic/RouteTest.java --oracle examples/semantic/check.sh --llm
+```
+
+默认使用 `deepseek-flash`，可用 `--model` 或 `DEEPSEEK_MODEL` 调整。可修改的位置由本地语法树限定。网络错误或无效回复会回退到本地缩减。单次请求超时为 35 秒，用户提示超过 12,000 字符时跳过。默认最多调用一次，不自动重试，每次最多生成 384 个 token。若服务返回用量，终端会分别显示输入与输出 token 数。密钥不会传给判定脚本。接口参照 [DeepSeek JSON Output](https://api-docs.deepseek.com/zh-cn/guides/json_mode/)。
 
 | 选项 | 默认值 | 用途 |
 | --- | --- | --- |

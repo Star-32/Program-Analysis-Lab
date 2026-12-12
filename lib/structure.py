@@ -1,5 +1,6 @@
 """Candidate transformations over javac source spans. No edits to production files."""
 import base64
+import json
 import os
 import re
 import subprocess
@@ -152,6 +153,31 @@ def shifts(src, nodes):
             yield anchor, changes
 
 
+def text_edit(node, value):
+    """Render bounded data as one literal. No model-supplied Java syntax."""
+    if not isinstance(value, str) or not re.fullmatch(r'[ -~]{0,80}', value):
+        raise ValueError("expected short printable ASCII")
+    literal = json.dumps(value)
+    if len(literal) > node.end - node.start:
+        raise ValueError("replacement would grow the initializer")
+    return node.start, node.end, literal
+
+
+def text_candidates(src, n):
+    for value in ("", "0", "1"):
+        if len(value) + 2 < n.end - n.start:
+            yield "string", edit(src, [text_edit(n, value)])
+    # Try substring deletion on plain literals without splitting escape sequences.
+    raw = src[n.start:n.end]
+    if not re.fullmatch(r'"[^"\\\r\n]*"', raw):
+        return
+    width = (len(raw) - 2) // 2
+    while width:
+        for i in range(n.start + 1, n.end - 1, width):
+            yield "string", edit(src, [(i, min(i + width, n.end - 1), "")])
+        width //= 2
+
+
 def local_candidates(src, nodes, *, include_literals=True):
     yield from slice_candidates(src, nodes)
     blocks = []
@@ -192,6 +218,8 @@ def local_candidates(src, nodes, *, include_literals=True):
         for value in integer_choices(literal):
             yield "linked", edit(src, [(n.start, n.end, value) for n in matches])
     for node in nodes:
+        if node.kind == "text":
+            yield from text_candidates(src, node)
         if node.kind == "int":
             for value in integer_choices(src[node.start:node.end]):
                 yield "integer", edit(src, [(node.start, node.end, value)])

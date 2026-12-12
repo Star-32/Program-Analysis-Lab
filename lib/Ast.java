@@ -44,6 +44,13 @@ public class Ast extends TreeScanner<Void, Void> {
 
     @Override public Void visitBlock(BlockTree tree, Void p) {
         group("stmt", tree.getStatements());
+        // Restrict data synthesis to explicitly typed local String initializers.
+        // Never expose the surrounding statement or verification code as a rewrite.
+        for (StatementTree s : tree.getStatements()) {
+            if (s instanceof VariableTree v && v.getType() != null &&
+                v.getType().toString().equals("String") && v.getInitializer() != null)
+                emit("text", -1, v.getInitializer());
+        }
         return super.visitBlock(tree, p);
     }
 

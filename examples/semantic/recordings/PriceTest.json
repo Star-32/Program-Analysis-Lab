@@ -1,0 +1,20 @@
+{
+  "model": "deepseek-flash",
+  "prompt_tokens": 374,
+  "completion_tokens": 37,
+  "input": "import java.math.BigDecimal;\n\npublic class PriceTest {\n    public static void main(String[] args) {\n        int cartons = 8;\n        int unitsPerCarton = 6;\n        int unitPriceCents = 0;\n        int totalCents = cartons * unitsPerCarton * unitPriceCents;\n        BigDecimal total = BigDecimal.valueOf(totalCents, 2);\n        String receipt = \"0\";\n        String ledger = total.setScale(4).toPlainString();\n        Prices.verifySameAmountWithDifferentScales(receipt, ledger);\n    }\n}\n",
+  "plans": [
+    {
+      "strings": {
+        "10": "0",
+        "11": "0.0000"
+      }
+    },
+    {
+      "strings": {
+        "10": "0.00",
+        "11": "0.0000"
+      }
+    }
+  ]
+}
