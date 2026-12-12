@@ -1,0 +1,80 @@
+# ShrinkLab
+
+把一个失败的 Java 测试缩成便于调试的小样例。给它一个 Java 文件和一条失败判定脚本，它会逐步删减源码，每次都运行脚本验证。原文件保持不变。
+
+例如，二分查找示例从 72 个整数缩到 `{42, 42}`。查找第一个 42 时，程序返回下标 1，线性查找返回 0。
+
+**[项目报告](REPORT.md)** · [算法对拍](examples/array) · [Map 操作序列](examples/map) · [课程 B1](examples/lab)
+
+## 先跑一个例子
+
+在 macOS 或 Linux 下使用 Python 3.9+ 和 JDK 17+。确保 `python3`、`java`、`javac` 在 PATH 中。无需安装 Python 包、构建项目或配置 API Key。
+
+```sh
+./shrinklab examples/array/SearchTest.java --oracle examples/array/check.sh
+cat examples/array/.shrinklab/SearchTest.java
+examples/array/check.sh examples/array/.shrinklab/SearchTest.java && echo "已复现"
+```
+
+工具输出每次接受的变换、最终行数、字符数降幅和脚本调用次数。默认在输入文件旁的 `.shrinklab/` 目录写入同名文件，保留 Java 公共类要求的文件名。再次运行会替换旧结果。
+
+```sh
+# 仅依赖本仓库。把一长串 Map 操作缩成两次 put 和一次 remove
+./shrinklab examples/map/MapTest.java --oracle examples/map/check.sh
+
+# 可选。需要已构建的课程 handout，且 B1 采用四层调用深度上限
+export SA_HANDOUT=/absolute/path/to/sa-labs/handout
+./shrinklab examples/lab/DeepChain.java --oracle examples/lab/check.sh --timeout 30
+
+# 离线自动化测试
+python3 -m unittest discover -s tests -v
+```
+
+## 接入自己的测试
+
+```sh
+chmod +x check.sh
+./shrinklab Test.java --oracle ./check.sh --max-checks 120 --timeout 10
+```
+
+脚本接收一个参数，即临时目录中的候选源码绝对路径。脚本的工作目录与启动 ShrinkLab 时一致。用 `$1` 编译候选文件，用脚本所在目录定位依赖。
+
+**只有复现指定失败时返回 0**。编译失败、测试通过、另一种异常或环境错误都返回非零。下面的例子假定 Test.java 中的断言使用了唯一消息 `lost-entry`。
+
+```sh
+#!/bin/sh
+set -eu
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+javac -proc:none -d "$work" "$1"
+if java -ea -cp "$work" Test > "$work/log" 2>&1; then
+    exit 1
+fi
+grep -Fq 'java.lang.AssertionError: lost-entry' "$work/log"
+```
+
+把编译和运行两行换成自己项目的命令即可接入 JUnit 等环境。请确认运行器加载的是新编译的候选测试。建议先手动检查原样例返回 0、已知通过的样例返回非零。固定期望值可能随输入变化而失效，有可用的参考实现时，建议像 [Search.verify](examples/array/Search.java) 一样根据候选输入重新计算期望值。
+
+脚本拥有当前用户的执行权限，只运行可信的脚本及测试。临时目录用于隔离产物，不提供安全沙箱。
+
+## 可选的 DeepSeek 简化
+
+默认完全离线。加 `--llm` 后，工具会将当前测试源码（包括注释）和可选编辑列表发送到 DeepSeek。请确认源码允许外发。密钥从环境变量读取，无需写进项目。以下命令适用于 zsh 和 bash，输入密钥时不回显。
+
+```sh
+read -rs DEEPSEEK_API_KEY
+export DEEPSEEK_API_KEY
+./shrinklab examples/array/SearchTest.java --oracle examples/array/check.sh --llm
+unset DEEPSEEK_API_KEY
+```
+
+默认使用 `deepseek-flash`，可用 `--model` 或 `DEEPSEEK_MODEL` 调整。模型只能选择工具列出的编辑。网络错误或无效回复会回退到本地缩减。单次请求超时为 35 秒，提示超过 60,000 字符时跳过。密钥不会传给判定脚本。接口参照 [DeepSeek JSON Output](https://api-docs.deepseek.com/zh-cn/guides/json_mode/)。
+
+| 选项 | 默认值 | 用途 |
+| --- | --- | --- |
+| `-o PATH` | `.shrinklab/原文件名` | 自定义输出位置，建议保持文件名 |
+| `--timeout` | 10 | 单次脚本超时秒数 |
+| `--max-checks` | 120 | 候选验证次数上限，另有原始检查和最终回放 |
+| `--llm-rounds` | 2 | 启用模型后的最大规划轮数 |
+
+若原始检查失败，请用同一命令行环境直接运行脚本查看错误。若最终回放失败，本轮不写入文件。保留相同失败的可靠性取决于判定脚本，输出也可能与原程序一样大。

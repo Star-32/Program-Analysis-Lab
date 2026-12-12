@@ -1,0 +1,160 @@
+#!/usr/bin/env python3
+"""Reduce a single Java reproducer against an executable interestingness test."""
+import argparse
+import hashlib
+import os
+from pathlib import Path
+import signal
+import subprocess
+import sys
+import tempfile
+
+sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
+from model import model_candidates
+from structure import Parser, local_candidates
+
+
+class Oracle:
+    def __init__(self, script, source, timeout):
+        self.script = script
+        self.source = source
+        self.timeout = timeout
+        self.calls = 0
+        self.timeouts = 0
+
+    def check(self, src):
+        self.calls += 1
+        with tempfile.TemporaryDirectory(prefix="shrinklab-") as tmp:
+            # Keep the basename for public classes and the parent for SA_PROFILE.
+            path = Path(tmp) / self.source.parent.name / self.source.name
+            path.parent.mkdir(exist_ok=True)
+            path.write_bytes(src.encode())
+            env = os.environ.copy()
+            env.pop("DEEPSEEK_API_KEY", None)
+            with tempfile.TemporaryFile() as log:
+                proc = subprocess.Popen([str(self.script), str(path)], stdin=subprocess.DEVNULL,
+                                        stdout=log, stderr=log, env=env, start_new_session=True)
+                try:
+                    status = proc.wait(timeout=self.timeout)
+                except (subprocess.TimeoutExpired, KeyboardInterrupt) as err:
+                    try:
+                        os.killpg(proc.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                    proc.wait()
+                    if isinstance(err, KeyboardInterrupt):
+                        raise
+                    self.timeouts += 1
+                    return False, "oracle timed out"
+                log.seek(max(0, log.tell() - 1200))
+                msg = log.read().decode(errors="replace").strip()
+                return status == 0, f"exit {status} {msg}"
+
+
+def reduce(src, parser, oracle, args):
+    nodes = parser.parse(src)
+    if nodes is None:
+        raise ValueError("input is not valid Java syntax for this JDK")
+    seen = set()
+    rounds = args.llm_rounds if args.llm else 0
+    attempts = 0
+    locally_done = False
+    while attempts < args.max_checks:
+        before = src
+        # First shrink bulky fixtures locally, then send the small residual to the model.
+        candidates = local_candidates(src, nodes)
+        if rounds and (attempts >= args.max_checks // 2 or locally_done):
+            rounds -= 1
+            try:
+                candidates = list(model_candidates(src, nodes, args.model))
+            except (OSError, ValueError, KeyError, TypeError, IndexError) as err:
+                code = getattr(err, "code", None)
+                print(f"LLM unavailable ({type(err).__name__} {code or ''}), continuing locally.",
+                      file=sys.stderr)
+                rounds = 0
+                candidates = []
+            phase = "llm"
+        else:
+            phase = "local"
+        for label, candidate in candidates:
+            if candidate is None or len(candidate) >= len(src):
+                continue
+            key = hashlib.sha256(candidate.encode()).digest()
+            if key in seen:
+                continue
+            seen.add(key)
+            trial = parser.parse(candidate)
+            if trial is None:
+                continue
+            attempts += 1
+            ok, _ = oracle.check(candidate)
+            if ok:
+                print(f"  {label:8} {len(src):>6} → {len(candidate)} chars", flush=True)
+                src, nodes = candidate, trial
+                break
+            if attempts >= args.max_checks or (
+                    phase == "local" and rounds and attempts >= args.max_checks // 2):
+                break
+        if src != before:
+            locally_done = False
+        elif phase == "llm":
+            rounds = 0
+            locally_done = False
+        elif rounds:
+            locally_done = True
+        else:
+            break
+    if attempts >= args.max_checks:
+        print("Candidate budget reached. Replaying best result.", flush=True)
+    return src
+
+
+def main():
+    cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument("input", type=Path)
+    cli.add_argument("--oracle", required=True, type=Path, help="executable returning 0 for the target failure")
+    cli.add_argument("-o", "--output", type=Path, help="default: .shrinklab/<original filename>")
+    cli.add_argument("--timeout", type=float, default=10, help="seconds per oracle call (default 10)")
+    cli.add_argument("--max-checks", type=int, default=120, help="candidate execution budget (default 120)")
+    cli.add_argument("--llm", action="store_true", help="send remaining source to DeepSeek for edit suggestions")
+    cli.add_argument("--model", default=os.environ.get("DEEPSEEK_MODEL", "deepseek-flash"))
+    cli.add_argument("--llm-rounds", type=int, default=2)
+    args = cli.parse_args()
+    source = args.input.resolve()
+    dest = args.output or source.parent / ".shrinklab" / source.name
+    if not source.is_file() or source.suffix != ".java":
+        cli.error("input must be an existing .java file")
+    if not args.oracle.is_file() or not os.access(args.oracle, os.X_OK):
+        cli.error("--oracle must be an executable file")
+    if dest.resolve() in (source, args.oracle.resolve()):
+        cli.error("refusing to overwrite input or oracle")
+    if not (0 < args.timeout < float("inf")) or args.max_checks < 1 or args.llm_rounds < 1:
+        cli.error("timeout and budgets must be positive")
+    if args.llm and not os.environ.get("DEEPSEEK_API_KEY"):
+        cli.error("set DEEPSEEK_API_KEY or omit --llm for offline reduction")
+    oracle = Oracle(args.oracle.resolve(), source, args.timeout)
+    original = source.read_bytes().decode()
+    ok, detail = oracle.check(original)
+    if not ok:
+        raise ValueError("original input did not reproduce the failure: " + detail)
+    with Parser() as parser:
+        best = reduce(original, parser, oracle, args)
+    ok, detail = oracle.check(best)
+    if not ok:
+        raise ValueError("final replay failed, no file written: " + detail)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=dest.parent, delete=False) as out:
+        out.write(best.encode())
+    os.replace(out.name, dest)
+    print(f"Verified by oracle • {len(original.splitlines())} → {len(best.splitlines())} lines • "
+          f"{1-len(best)/max(len(original),1):.1%} fewer chars • "
+          f"{oracle.calls} checks ({oracle.timeouts} timeouts)\n{dest}")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (ValueError, RuntimeError, OSError) as error:
+        sys.exit(f"shrinklab: {error}")
+    except KeyboardInterrupt:
+        sys.exit(130)
