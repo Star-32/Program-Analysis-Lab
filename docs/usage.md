@@ -32,15 +32,7 @@ chmod +x check.sh
 
 ## 控制运行时间和输出
 
-| 参数 | 默认值 | 含义 |
-| --- | --- | --- |
-| `--oracle PATH` | 必填 | 可执行的检查脚本 |
-| `-o PATH` | 输入旁的 `.shrinklab/原文件名` | 写入通过最终复验的结果，建议保留公开类的文件名 |
-| `--max-checks N` | 120 | 最多验证 N 个候选，另有原始检查和最终复验 |
-| `--timeout N` | 10 | 单次检查脚本的超时秒数 |
-| `--llm` | 关闭 | 启用在线模型建议 |
-| `--model NAME` | `DEEPSEEK_MODEL` 或 `deepseek-flash` | 指定模型 |
-| `--llm-rounds N` | 1 | 最多发起 N 次模型请求 |
+所有参数的默认值和用法见 [README 的命令行参数表](../README.md#运行自己的测试)。
 
 看到 `Candidate budget reached` 表示还有候选可能没试过。可以把输出作为下一轮输入，或增加预算。原始检查失败时先直接执行脚本排查环境和退出码。若最终复验失败，工具不会写入本轮结果，请留意输出目录中的旧文件。若始终找不到更短的有效候选，输出与原文件相同。
 
@@ -69,15 +61,7 @@ python3 examples/semantic/replay.py
 python3 examples/lang1646/run.py
 ```
 
-只有新请求需要密钥。加上 `--llm` 后，当前测试源码（包括注释）和允许编辑的位置会发送到 DeepSeek，请先确认这些内容可以外发。以下命令适用于 bash 和 zsh，在子 shell 中读取密钥，输入时不回显。检查脚本和 Java 解析器不会继承该密钥。
-
-```sh
-(
-    read -rs DEEPSEEK_API_KEY
-    export DEEPSEEK_API_KEY
-    ./shrinklab examples/semantic/RouteTest.java --oracle examples/semantic/check.sh --llm
-)
-```
+需要在线生成新建议时，按 [README 的 API 配置步骤](../README.md#配置-llm-api) 添加服务地址、模型和密钥，再运行 `make llm`。该命令只发送公开的往返路线示例。换用自己的测试前，请确认源码和注释允许发给所选服务。
 
 `llm` 或 `llm-text` 后跟字符数变化，表示模型建议通过了同一个检查脚本。每轮请求限制输出 384 个 token，网络超时为 35 秒，用户提示超过 12,000 字符时跳过。默认只请求一次。模型不可用或建议无效时，只要还有预算，工具就会继续本地缩减。
 

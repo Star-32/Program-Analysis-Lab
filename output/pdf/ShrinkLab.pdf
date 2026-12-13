@@ -111,14 +111,14 @@ endobj
 16 0 obj
 <<
 /A <<
-/S /URI /Type /Action /URI (https://github.com/Star-32/Program-Analysis-Lab/blob/main/lib/Ast.java)
+/S /URI /Type /Action /URI (https://github.com/Star-32/Program-Analysis-Lab/blob/main/src/Ast.java)
 >> /Border [ 0 0 0 ] /Rect [ 42 478.6398 64.5 492.8898 ] /Subtype /Link /Type /Annot
 >>
 endobj
 17 0 obj
 <<
 /A <<
-/S /URI /Type /Action /URI (https://github.com/Star-32/Program-Analysis-Lab/blob/main/lib/flow.py)
+/S /URI /Type /Action /URI (https://github.com/Star-32/Program-Analysis-Lab/blob/main/src/flow.py)
 >> /Border [ 0 0 0 ] /Rect [ 278.25 478.6398 334.5 492.8898 ] /Subtype /Link /Type /Annot
 >>
 endobj
@@ -132,7 +132,7 @@ endobj
 19 0 obj
 <<
 /A <<
-/S /URI /Type /Action /URI (https://github.com/Star-32/Program-Analysis-Lab/blob/main/lib/interproc.py)
+/S /URI /Type /Action /URI (https://github.com/Star-32/Program-Analysis-Lab/blob/main/src/interproc.py)
 >> /Border [ 0 0 0 ] /Rect [ 42 206.6898 98.25 220.9398 ] /Subtype /Link /Type /Annot
 >>
 endobj
@@ -156,14 +156,14 @@ endobj
 22 0 obj
 <<
 /A <<
-/S /URI /Type /Action /URI (https://github.com/Star-32/Program-Analysis-Lab/blob/main/lib/Ast.java)
+/S /URI /Type /Action /URI (https://github.com/Star-32/Program-Analysis-Lab/blob/main/src/Ast.java)
 >> /Border [ 0 0 0 ] /Rect [ 158.5 596.8398 181.8 611.4898 ] /Subtype /Link /Type /Annot
 >>
 endobj
 23 0 obj
 <<
 /A <<
-/S /URI /Type /Action /URI (https://github.com/Star-32/Program-Analysis-Lab/blob/main/lib/model.py)
+/S /URI /Type /Action /URI (https://github.com/Star-32/Program-Analysis-Lab/blob/main/src/model.py)
 >> /Border [ 0 0 0 ] /Rect [ 123.55 577.2398 170.15 591.8898 ] /Subtype /Link /Type /Annot
 >>
 endobj

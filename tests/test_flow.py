@@ -3,7 +3,7 @@ from pathlib import Path
 import sys
 import unittest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from flow import bits, control_dependencies, data_dependencies, points_to
 from structure import Parser, slice_candidates
 

@@ -8,7 +8,7 @@ from hashlib import sha256
 from prepare import HERE, WORK, main as prepare
 
 ROOT = HERE.parents[1]
-sys.path.insert(0, str(ROOT / "lib"))
+sys.path.insert(0, str(ROOT / "src"))
 from model import apply_plans, build_menu
 from structure import Parser
 

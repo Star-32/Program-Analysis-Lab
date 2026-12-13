@@ -1,13 +1,13 @@
 """Candidate transformations over javac source spans. No edits to production files."""
 import base64
 import json
-import os
 import re
 import subprocess
 from collections import defaultdict
 from dataclasses import dataclass
 from pathlib import Path
 
+from api_config import child_env
 from flow import Method, slice_spans
 from interproc import Analysis
 
@@ -36,7 +36,7 @@ class Parser:
         self.proc = subprocess.Popen(
             ["java", str(Path(__file__).with_name("Ast.java"))],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, encoding="utf-8",
-            env={k: v for k, v in os.environ.items() if k != "DEEPSEEK_API_KEY"})
+            env=child_env())
         return self
 
     def __exit__(self, *_):

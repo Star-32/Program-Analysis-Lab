@@ -1,6 +1,6 @@
 # ShrinkLab · Java 失败测试缩减工具
 
-软件分析技术 · 2026 秋 · 自选项目报告　｜　[Star-32](https://github.com/Star-32/Program-Analysis-Lab)　｜　[使用指南](docs/usage.md)　｜　[下载 PDF](output/pdf/ShrinkLab.pdf)
+软件分析技术 · 2026 秋 · 自选项目报告　｜　[Star-32](https://github.com/Star-32/Program-Analysis-Lab)　｜　[使用指南](usage.md)　｜　[下载 PDF](../output/pdf/ShrinkLab.pdf)
 
 ## 1　已经知道哪个输入出错了，为什么还要缩减测试？
 
@@ -26,7 +26,7 @@ for (final String zero : zeros) {
 assertCreateNumberZero("0.e-2345", f0, fn0);
 ```
 
-[本次实验](examples/lang1646)先在完整测试类中复现失败，再提取目标方法和它调用的辅助方法。去除空行和整行注释后，输入共 38 行、1,839 个字符，缩减结果为 **14 行、559 个字符**，字符数减少了 **69.6%**。数字只统计这份提取后的文件。原类里的其他测试没有算进缩减量。
+[本次实验](../examples/lang1646)先在完整测试类中复现失败，再提取目标方法和它调用的辅助方法。去除空行和整行注释后，输入共 38 行、1,839 个字符，缩减结果为 **14 行、559 个字符**，字符数减少了 **69.6%**。数字只统计这份提取后的文件。原类里的其他测试没有算进缩减量。
 
 测试缩短后，开发者可以把断点设在数字解析函数的入口。第一次停下时，参数就是需要检查的值。要让开发者信任这个结果，工具还必须排除一种可能性，即测试因删错代码而碰巧失败。
 
@@ -36,7 +36,7 @@ assertCreateNumberZero("0.e-2345", f0, fn0);
 
 ### 在修复前后运行同一份测试
 
-针对 LANG-1646，我们分别从[修复提交](https://github.com/apache/commons-lang/commit/a2b2b35ac3b969686c647e57f5ca3bacc63f2c56)和它的[直接父提交](https://github.com/apache/commons-lang/blob/0cfc31b98778767cb2f8db93bc2f488abe058e2e/src/main/java/org/apache/commons/lang3/math/NumberUtils.java)编译 `NumberUtils.java`，其余类统一使用 Commons Lang 3.13.0。每份候选测试只编译一次。[检查程序](examples/lang1646/Check.java)在两个独立 JVM 里加载同一份测试字节码，并核对实际加载的被测类路径。
+针对 LANG-1646，我们分别从[修复提交](https://github.com/apache/commons-lang/commit/a2b2b35ac3b969686c647e57f5ca3bacc63f2c56)和它的[直接父提交](https://github.com/apache/commons-lang/blob/0cfc31b98778767cb2f8db93bc2f488abe058e2e/src/main/java/org/apache/commons/lang3/math/NumberUtils.java)编译 `NumberUtils.java`，其余类统一使用 Commons Lang 3.13.0。每份候选测试只编译一次。[检查程序](../examples/lang1646/Check.java)在两个独立 JVM 里加载同一份测试字节码，并核对实际加载的被测类路径。
 
 | 检查对象 | 接受条件 |
 | --- | --- |
@@ -44,7 +44,7 @@ assertCreateNumberZero("0.e-2345", f0, fn0);
 | 修复前 | 在原辅助方法中触发断言，输入仍为 `0.e-2345`，期望为 `Float(0.0)`，实际为 `BigDecimal(0E-2345)` |
 | 修复后 | 同一测试运行成功，且没有其他失败 |
 
-我们特意把输入换成 `.0`。它同样会在旧版失败，脚本却能识别出输入变了，拒绝这次修改。删去 `@Test`、破坏语法、换成两版都接受的输入，或让修复版也失败，均不能通过。这里固定输入是为了隔离一次具体调用。若目标是把大数组变成小数组，就应当允许输入改变，并让[参考实现](examples/array/Search.java)针对每个候选重算答案。
+我们特意把输入换成 `.0`。它同样会在旧版失败，脚本却能识别出输入变了，拒绝这次修改。删去 `@Test`、破坏语法、换成两版都接受的输入，或让修复版也失败，均不能通过。这里固定输入是为了隔离一次具体调用。若目标是把大数组变成小数组，就应当允许输入改变，并让[参考实现](../examples/array/Search.java)针对每个候选重算答案。
 
 ### 一次只保留一个经过验证的版本
 
@@ -53,7 +53,7 @@ flowchart LR
     A[解析当前测试] --> B[提出修改] --> C[编译并运行] --> D[保留更短的失败测试]
 ```
 
-[缩减器](shrinklab)先验证原始测试。JDK 解析器给出语法树和源码位置，分析器据此提出一批修改。工具跳过没有变短、重复出现或有语法错误的候选，再把其余候选逐个交给脚本。第一个复现目标错误的候选会成为下一轮的起点。工具根据新源码重新建图，避免沿用已经失效的语句位置。
+[缩减器](../shrinklab)先验证原始测试。JDK 解析器给出语法树和源码位置，分析器据此提出一批修改。工具跳过没有变短、重复出现或有语法错误的候选，再把其余候选逐个交给脚本。第一个复现目标错误的候选会成为下一轮的起点。工具根据新源码重新建图，避免沿用已经失效的语句位置。
 
 每次检查都要付出编译和执行的代价。默认最多验证 120 个候选，每次检查限时 10 秒。LANG-1646 的本地阶段将预算调到 220，实际调用脚本 167 次，其中包括原始检查和最终复验。
 
@@ -65,7 +65,7 @@ flowchart LR
 
 ### 从检查语句反向追踪数据
 
-[FlowTest](examples/array/FlowTest.java) 在同一个循环中累加查找键和直方图校验和。最后调用 `Search.verify(data, key)`，写入查找数组时用的名字却是 `alias`。从检查语句向前追踪时，有三处容易误删。
+[FlowTest](../examples/array/FlowTest.java) 在同一个循环中累加查找键和直方图校验和。最后调用 `Search.verify(data, key)`，写入查找数组时用的名字却是 `alias`。从检查语句向前追踪时，有三处容易误删。
 
 | 源码中的线索 | 分析器为什么保留它 |
 | --- | --- |
@@ -73,7 +73,7 @@ flowchart LR
 | 两个分支中的 `step` 赋值 | 分支汇合后两处定义都可能到达循环，条件决定执行哪一处 |
 | `alias[0]` 和 `alias[1]` 的写入 | `alias = data` 使这两次写入可能改变检查函数读取的数组 |
 
-[前端](lib/Ast.java)为每个受支持的方法建立语句级控制流图。[数据流分析](lib/flow.py)用工作表迭代到达定义，直到回边不再带来新事实。汇合点对前驱的输出取并集，传递函数为 `OUT = GEN ∪ (IN − KILL)`。局部变量赋值会覆盖旧定义，可能影响对象局部状态的写入则保留旧写入。对象用分配点表示，引用复制沿包含关系传播指向集。对 `b = a`，把 a 的指向集并入 b 的指向集。
+[前端](../src/Ast.java)为每个受支持的方法建立语句级控制流图。[数据流分析](../src/flow.py)用工作表迭代到达定义，直到回边不再带来新事实。汇合点对前驱的输出取并集，传递函数为 `OUT = GEN ∪ (IN − KILL)`。局部变量赋值会覆盖旧定义，可能影响对象局部状态的写入则保留旧写入。对象用分配点表示，引用复制沿包含关系传播指向集。对 `b = a`，把 a 的指向集并入 b 的指向集。
 
 为了找到决定语句是否执行的条件，分析器从统一出口反向计算后支配集合。如果从 n 到出口的每条路径都经过某节点，它就属于 `PD(n)`。对分支边 `n → s`，集合 `PD(s) − PD(n)` 给出依赖这条分支的节点。
 
@@ -81,9 +81,9 @@ flowchart LR
 
 ### 当依赖穿过辅助方法
 
-[预约测试](examples/semantic/BookingCallsTest.java)中，两次 `slot` 调用都会把场次减一，再调用 `select` 选择时间。把调用合在一起看，下标既可能为 0，也可能为 1。按实参区间分别分析，`slot(1, early, backup)` 返回 `early`，而 `slot(2, backup, late)` 返回 `late`。备用时间在两处都用不上。
+[预约测试](../examples/semantic/BookingCallsTest.java)中，两次 `slot` 调用都会把场次减一，再调用 `select` 选择时间。把调用合在一起看，下标既可能为 0，也可能为 1。按实参区间分别分析，`slot(1, early, backup)` 返回 `early`，而 `slot(2, backup, late)` 返回 `late`。备用时间在两处都用不上。
 
-[过程间分析](lib/interproc.py)借用了课程 A2 的条件收窄和返回值合并。它按方法名和各实参的整数区间缓存摘要。在分支上，分析器将区间与条件求交，跳过空区间，用可达返回值的区间包络合并结果。若各路径都直接返回同一形参，摘要就记录形参编号，复用时再映射到本次实参。替换调用后，调用图找出三个不可达的私有方法，切片删掉备用时间。三次修改把 891 个字符缩到 406 个。
+[过程间分析](../src/interproc.py)借用了课程 A2 的条件收窄和返回值合并。它按方法名和各实参的整数区间缓存摘要。在分支上，分析器将区间与条件求交，跳过空区间，用可达返回值的区间包络合并结果。若各路径都直接返回同一形参，摘要就记录形参编号，复用时再映射到本次实参。替换调用后，调用图找出三个不可达的私有方法，切片删掉备用时间。三次修改把 891 个字符缩到 406 个。
 
 ## 4　只省了六个字符的改写，为什么有用
 
@@ -91,9 +91,9 @@ flowchart LR
 
 ### 从循环里的表达式得到一个具体值
 
-为了单独观察模型的贡献，我们把这份文件交给 DeepSeek Flash。模型没有收到检查脚本、断言运行日志或修复补丁。[前端](lib/Ast.java)根据同类私有静态方法的 `String` 形参，把实参 `zero + "e" + exp` 标为可填写的位置。[模型接口](lib/model.py)要求回复位置编号和字符串值。工具只接收给定位置上不超过 80 个可打印 ASCII 字符的数据，转义成 Java 字面量后还要确认表达式没有变长。
+为了单独观察模型的贡献，我们把这份文件交给 DeepSeek Flash。模型没有收到检查脚本、断言运行日志或修复补丁。[前端](../src/Ast.java)根据同类私有静态方法的 `String` 形参，把实参 `zero + "e" + exp` 标为可填写的位置。[模型接口](../src/model.py)要求回复位置编号和字符串值。工具只接收给定位置上不超过 80 个可打印 ASCII 字符的数据，转义成 Java 字面量后还要确认表达式没有变长。
 
-这一次调用消耗 411 个输入 token 和 37 个输出 token。[记录](examples/lang1646/recording.json)里有三个方案。按修改后文件长度从短到长尝试，`0.0` 和 `0.e0` 都没有重现指定失败。第三个值 `0.e-2345` 通过了双版本检查。
+这一次调用消耗 411 个输入 token 和 37 个输出 token。[记录](../examples/lang1646/recording.json)里有三个方案。按修改后文件长度从短到长尝试，`0.0` 和 `0.e0` 都没有重现指定失败。第三个值 `0.e-2345` 通过了双版本检查。
 
 | 通过检查的修改 | 剩余字符 | 本步减少 |
 | --- | ---: | ---: |
@@ -116,26 +116,26 @@ flowchart LR
 
 | 测试 | 必须保留的现象 | 行数变化 | 检查次数 |
 | --- | --- | ---: | ---: |
-| [二分查找](examples/array/SearchTest.java) | 有序数组上的首个匹配位置错误 | 16 → 9 | 56 |
-| [循环切片](examples/array/FlowTest.java) | 经别名写入后仍返回错误下标 | 29 → 20 | 3 |
-| [Map](examples/map/MapTest.java) | 删除一个键时误删相邻键 | 25 → 9 | 41 |
-| [课程 B1](examples/lab/DeepChain.java) | JVM 可达，分析器报告不可达 | 24 → 18 | 46 |
+| [二分查找](../examples/array/SearchTest.java) | 有序数组上的首个匹配位置错误 | 16 → 9 | 56 |
+| [循环切片](../examples/array/FlowTest.java) | 经别名写入后仍返回错误下标 | 29 → 20 | 3 |
+| [Map](../examples/map/MapTest.java) | 删除一个键时误删相邻键 | 25 → 9 | 41 |
+| [课程 B1](../examples/lab/DeepChain.java) | JVM 可达，分析器报告不可达 | 24 → 18 | 46 |
 
 循环切片一项只允许验证一个候选。二分查找缩到两个 0 后，中点向上取整得到 1，程序遇到相等就返回，漏掉了下标 0。Map 最后只需要插入键 6、插入键 5、删除键 5，再对照参考实现检查键 6。B1 留下五层调用链，故意超过四层展开范围，用来说明有界分析的适用条件。
 
 ### 当两个输入必须一起改
 
-[往返路线](examples/semantic/RouteTest.java)要求两条路线互为逆序且起终点不同。只改去程或只改回程，断言都不会触发。模型同时给出 `A>B` 和 `B>A`，两条路线仍然错误地共用缓存键。[回归测试](tests/test_strings.py)单独检查了这三种改法。其余记录覆盖预约与金额表示，下表给出四份记录的文件字符数，两个预约测试复现同一个缺陷。
+[往返路线](../examples/semantic/RouteTest.java)要求两条路线互为逆序且起终点不同。只改去程或只改回程，断言都不会触发。模型同时给出 `A>B` 和 `B>A`，两条路线仍然错误地共用缓存键。[回归测试](../tests/test_strings.py)单独检查了这三种改法。其余记录覆盖预约与金额表示，下表给出四份记录的文件字符数，两个预约测试复现同一个缺陷。
 
 | 测试 | 本地缩减后 | 应用模型后 | 清理后 |
 | --- | ---: | ---: | ---: |
-| [预约](examples/semantic/BookingTest.java) | 463 | 410 | 209 |
-| [跨方法构造的同一预约](examples/semantic/BookingCallsTest.java) | 401 | 348 | 214 |
-| [金额去重](examples/semantic/PriceTest.java) | 485 | 460 | 209 |
-| [往返路线](examples/semantic/RouteTest.java) | 261 | 213 | 213 |
+| [预约](../examples/semantic/BookingTest.java) | 463 | 410 | 209 |
+| [跨方法构造的同一预约](../examples/semantic/BookingCallsTest.java) | 401 | 348 | 214 |
+| [金额去重](../examples/semantic/PriceTest.java) | 485 | 460 | 209 |
+| [往返路线](../examples/semantic/RouteTest.java) | 261 | 213 | 213 |
 
 ### 使用边界与复现
 
 工具一次处理一个 Java 文件。切片按变量名近似依赖，不区分同一数组的下标。过程间摘要限于单类中无重载、参数和返回值均为 int 的部分静态方法。遇到不支持的结构，仍可尝试普通语法树缩减。最终文件可能保留无用形参，如 LANG-1646 中的负零形参。复验能确认脚本指定的现象，不能证明内部根因相同或结果已全局最小。
 
-从[仓库](https://github.com/Star-32/Program-Analysis-Lab)根目录执行 `python3 examples/lang1646/run.py` 可重做真实项目实验。首次运行需要下载公开依赖。执行 `python3 examples/semantic/replay.py` 可离线回放上表。两条命令都使用已保存的模型回复，无需密钥。环境要求和测试命令见[使用指南](docs/usage.md)。
+从[仓库](https://github.com/Star-32/Program-Analysis-Lab)根目录执行 `python3 examples/lang1646/run.py` 可重做真实项目实验。首次运行需要下载公开依赖。执行 `python3 examples/semantic/replay.py` 可离线回放上表。两条命令都使用已保存的模型回复，无需密钥。环境要求和测试命令见[使用指南](usage.md)。

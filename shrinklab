@@ -9,7 +9,8 @@ import subprocess
 import sys
 import tempfile
 
-sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
+sys.path.insert(0, str(Path(__file__).resolve().parent / "src"))
+from api_config import child_env, configure, resolve
 from model import model_candidates
 from structure import Parser, local_candidates
 
@@ -29,11 +30,9 @@ class Oracle:
             path = Path(tmp) / self.source.parent.name / self.source.name
             path.parent.mkdir(exist_ok=True)
             path.write_bytes(src.encode())
-            env = os.environ.copy()
-            env.pop("DEEPSEEK_API_KEY", None)
             with tempfile.TemporaryFile() as log:
                 proc = subprocess.Popen([str(self.script), str(path)], stdin=subprocess.DEVNULL,
-                                        stdout=log, stderr=log, env=env, start_new_session=True)
+                                        stdout=log, stderr=log, env=child_env(), start_new_session=True)
                 try:
                     status = proc.wait(timeout=self.timeout)
                 except (subprocess.TimeoutExpired, KeyboardInterrupt) as err:
@@ -66,7 +65,7 @@ def reduce(src, parser, oracle, args):
         if rounds and (attempts >= args.max_checks // 2 or locally_done):
             rounds -= 1
             try:
-                candidates = list(model_candidates(src, nodes, args.model))
+                candidates = list(model_candidates(src, nodes, args.api.model, api=args.api))
             except (OSError, ValueError, KeyError, TypeError, IndexError) as err:
                 code = getattr(err, "code", None)
                 print(f"LLM unavailable ({type(err).__name__} {code or ''}), continuing locally.",
@@ -110,14 +109,17 @@ def reduce(src, parser, oracle, args):
 
 
 def main():
-    cli = argparse.ArgumentParser(description=__doc__)
-    cli.add_argument("input", type=Path)
+    if sys.argv[1:2] == ["api"]:
+        return configure(sys.argv[2:])
+    cli = argparse.ArgumentParser(description=__doc__,
+        epilog="Configure a Chat Completions API with './shrinklab api set'. See './shrinklab api -h'.")
+    cli.add_argument("input", type=Path, help="UTF-8 Java test to reduce")
     cli.add_argument("--oracle", required=True, type=Path, help="executable returning 0 for the target failure")
     cli.add_argument("-o", "--output", type=Path, help="default: .shrinklab/<original filename>")
     cli.add_argument("--timeout", type=float, default=10, help="seconds per oracle call (default 10)")
     cli.add_argument("--max-checks", type=int, default=120, help="candidate execution budget (default 120)")
-    cli.add_argument("--llm", action="store_true", help="send remaining source to DeepSeek for edit suggestions")
-    cli.add_argument("--model", default=os.environ.get("DEEPSEEK_MODEL", "deepseek-flash"))
+    cli.add_argument("--llm", action="store_true", help="send remaining source to the configured API for edit suggestions")
+    cli.add_argument("--model", help="override the configured model for this --llm run")
     cli.add_argument("--llm-rounds", type=int, default=1, help="maximum model calls (default 1)")
     args = cli.parse_args()
     source = args.input.resolve()
@@ -130,8 +132,11 @@ def main():
         cli.error("refusing to overwrite input or oracle")
     if not (0 < args.timeout < float("inf")) or args.max_checks < 1 or args.llm_rounds < 1:
         cli.error("timeout and budgets must be positive")
-    if args.llm and not os.environ.get("DEEPSEEK_API_KEY"):
-        cli.error("set DEEPSEEK_API_KEY or omit --llm for offline reduction")
+    if args.llm:
+        args.api, _ = resolve(args.model)
+        if not args.api:
+            cli.error("run './shrinklab api set', configure OPENAI_API_KEY with OPENAI_BASE_URL "
+                      "and OPENAI_MODEL, set DEEPSEEK_API_KEY, or omit --llm")
     oracle = Oracle(args.oracle.resolve(), source, args.timeout)
     original = source.read_bytes().decode()
     ok, detail = oracle.check(original)

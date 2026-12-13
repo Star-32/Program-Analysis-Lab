@@ -12,7 +12,7 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 CLI = ROOT / "shrinklab"
-sys.path.insert(0, str(ROOT / "lib"))
+sys.path.insert(0, str(ROOT / "src"))
 from structure import Parser, local_candidates
 from model import model_candidates
 
@@ -95,6 +95,9 @@ class CommandTest(unittest.TestCase):
         temp = tempfile.TemporaryDirectory(prefix="case with spaces ")
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
+        env = patch.dict(os.environ, HOME=str(self.root), OPENAI_API_KEY="", DEEPSEEK_API_KEY="")
+        env.start()
+        self.addCleanup(env.stop)
         self.src = self.root / "Demo.java"
         self.original = "class Demo { void test() { int x = 7; bug(); } }\n"
         self.src.write_text(self.original)
